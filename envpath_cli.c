@@ -1,16 +1,31 @@
 #include <assert.h>
-
 #include <stdbool.h>
-#include <stdlib.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "envpath.h"
 
+
+typedef enum {
+    DIAG,
+    ADD,
+    REM
+} Command;
+
+
+#define ERROR_OUT(program, ...) do {      \
+    fprintf(stderr, "envpath: error: ");  \
+    fprintf(stderr, __VA_ARGS__);         \
+    print_usage(program);                 \
+    return 1;                             \
+} while (0)
+
+
 static void print_usage(const char *program)
 {
     fprintf(stderr,
-            "Usage: %s [-v|-h] <cmd> [args]\n"
+            "usage: %s [-v|-h] <cmd> [args]\n"
             "    -v:        Verbose\n"
             "    -h:        Print this help and quit\n"
             "\n"
@@ -27,113 +42,55 @@ static void print_usage(const char *program)
             program);
 }
 
-#define ERROR_OUT(program, ...) do {   \
-    fprintf(stderr, __VA_ARGS__);      \
-    print_usage(program);              \
-    return 1;                          \
-} while (0)
-
-typedef enum {
-    DIAG,
-    ADD,
-    REM
-} Command;
 
 int main(int argc, char **argv)
 {
-    int cursor = 0;
+    int argv_cursor = 0;
     bool verbose = false;
     bool exact = false;
     Command command = -1;
     Target target = -1;
+    char *arg;
 
-    char *program = argv[cursor]; cursor++;
-    if (cursor == argc)
-        ERROR_OUT(program, "Error: No command is provided\n");
+    char *program = argv[argv_cursor++];
 
-    char *cmd_or_opt = argv[cursor]; cursor++;
-    if (*cmd_or_opt == '-') {
-        char *opt = cmd_or_opt;
-        if        (strcmp("-v", opt) == 0) {
-            verbose = true;
+    if (argv_cursor == argc) ERROR_OUT(program, "no command is provided\n");
+    arg = argv[argv_cursor++];
 
-        } else if (strcmp("-h", opt) == 0) {
-            print_usage(program);
-            return 1;
+    if (*arg == '-') {
+        if      (strcmp("-v", arg) == 0)   verbose = true;
+        else if (strcmp("-h", arg) == 0) { print_usage(program); return 1; }
+        else    ERROR_OUT(program, "unknown option `%s`\n", arg);
 
-        } else {
-            ERROR_OUT(program, "Error: Unknown option `%s`\n", opt);
-        }
-    } else {
-        char *cmd = cmd_or_opt;
-        if        (strcmp("diag", cmd) == 0) {
-            command = DIAG;
-
-        } else if (strcmp("add", cmd) == 0) {
-            command = ADD;
-
-        } else if (strcmp("rem", cmd) == 0) {
-            command = REM;
-
-        } else {
-            ERROR_OUT(program, "Error: Unknown command `%s`\n", cmd);
-        }
+        if (argv_cursor == argc) ERROR_OUT(program, "no command is provided\n");
+        arg = argv[argv_cursor++];
     }
 
-    if (command == DIAG) goto process;
+    if      (strcmp("diag", arg) == 0) { command = DIAG; goto process; }
+    else if (strcmp("add",  arg) == 0)   command = ADD;
+    else if (strcmp("rem",  arg) == 0)   command = REM;
+    else    ERROR_OUT(program, "unknown command `%s`\n", arg);
 
-    if (command == -1) {
-        if (cursor == argc)
-            ERROR_OUT(program, "Error: No command is provided\n");
+    if (argv_cursor == argc) ERROR_OUT(program, "no required option is provided\n");
+    arg = argv[argv_cursor++];
 
-        char *cmd = argv[cursor]; cursor++;
-        if        (strcmp("diag", cmd) == 0) {
-            command = DIAG;
+    if      (strcmp("-u", arg) == 0 || strcmp("-user", arg) == 0)    target = USER;
+    else if (strcmp("-m", arg) == 0 || strcmp("-machine", arg) == 0) target = MACHINE;
+    else    ERROR_OUT(program, "unknown option `%s`\n", arg);
 
-        } else if (strcmp("add", cmd) == 0) {
-            command = ADD;
+    if (argv_cursor == argc) ERROR_OUT(program, "no required path is provided\n");
+    char *path = argv[argv_cursor++];
 
-        } else if (strcmp("rem", cmd) == 0) {
-            command = REM;
-
-        } else {
-            ERROR_OUT(program, "Error: Unknown command `%s`\n", cmd);
-        }
-    }
-
-    if (command == DIAG) goto process;
-
-    if (cursor == argc)
-        ERROR_OUT(program, "Error: No required option is provided\n");
-
-    char *opt = argv[cursor]; cursor++;
-    if        (strcmp("-u", opt) == 0 || strcmp("-user", opt) == 0) {
-        target = USER;
-
-    } else if (strcmp("-m", opt) == 0 || strcmp("-machine", opt) == 0) {
-        target = MACHINE;
-
-    } else {
-        ERROR_OUT(program, "Error: Unknown option `%s`\n", opt);
-    }
-
-    if (cursor == argc)
-        ERROR_OUT(program, "Error: No required path is provided\n");
-    char *path = argv[cursor]; cursor++;
-
-    if (cursor < argc) {
-        char *exact_arg = argv[cursor];
-        if (strcmp("-e", exact_arg) == 0) {
-            exact = true;
-            cursor++;
-        }
+    if (argv_cursor < argc && strcmp("-e", argv[argv_cursor]) == 0) {
+        exact = true;
+        argv_cursor++;
     }
 
 process:
-    if (cursor < argc)
+    if (argv_cursor < argc)
         fprintf(stderr,
-                "Warning: Unused arguments starting on `%s`\n",
-                argv[cursor]);
+                "envpath: warning: unused arguments starting on `%s`\n",
+                argv[argv_cursor]);
 
     set_std_outputs();
 
@@ -152,8 +109,7 @@ process:
             break;
 
         default:
-            fprintf(stderr, "Unreachable\n");
-            return 2;
+            assert(0 && "Unreachable");
     }
 
     return success ? 0 : 1;
